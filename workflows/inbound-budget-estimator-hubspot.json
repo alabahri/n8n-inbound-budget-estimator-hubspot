@@ -1,0 +1,773 @@
+{
+  "name": "Inbound Budget Estimator -> B2B Qualification & HubSpot Sync",
+  "description": "20-node inbound pricing webhook with 7 error-handled branches: routes free personal email domains to Slack-only review, executes non-destructive HubSpot Company/Contact upserts, preserves full UTM attribution, and sends real-time Slack deal notifications.",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "site/budget-estimator",
+        "options": {
+          "allowedOrigins": "https://example.com,https://www.example.com",
+          "ignoreBots": true
+        }
+      },
+      "id": "1b6c5e2a-9855-4219-b7e5-bdc240efee97",
+      "name": "Budget Estimator Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        304
+      ],
+      "webhookId": "webhook-id-placeholder-1"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const b = $json.body || {};\nconst s = (v, max) => String(v === undefined || v === null ? '' : v).trim().slice(0, max || 200);\nconst origineDe = (b, s) => {\n  const g = k => s(b[k], 300);\n  if (!g('page_entree') && !g('referent') && !g('utm_source')) return [];\n  const ref = g('referent');\n  let hote = '';\n  try { hote = ref ? new URL(ref).hostname.replace(/^www\\./, '') : ''; } catch (e) { hote = ref; }\n  let refChemin = '';\n  try { refChemin = ref ? new URL(ref).pathname : ''; } catch (e) { refChemin = ''; }\n  const utm = [g('utm_source'), g('utm_medium')].filter(Boolean).join(' / ');\n  const campagne = g('utm_campaign');\n  const detail = [g('utm_term') ? 'mot-clé : ' + g('utm_term') : '', g('utm_content') ? 'contenu : ' + g('utm_content') : ''].filter(Boolean).join(', ');\n  const source = utm ? 'Campagne ' + utm + (campagne ? ' (' + campagne + ')' : '') + (detail ? ', ' + detail : '') : (hote ? 'Site ' + hote : 'Accès direct');\n  return [\n    ['Source', source],\n    [\"Page d'entrée\", g('page_entree')],\n    ['Page précédente', g('page_precedente')],\n    ['Lien référent', ref && (utm || (refChemin && refChemin !== '/')) ? ref : '']\n  ].filter(x => x[1]);\n};\nconst prenom = s(b.prenom, 80);\nconst nom = s(b.nom, 80);\nconst email = s(b.email, 160).toLowerCase();\nconst entreprise = s(b.entreprise, 160);\nconst telephone = s(b.telephone, 40);\nconst intitule = s(b.intitule_poste, 120);\nconst effectif = s(b.effectif, 60);\nconst niveau = ['Junior', 'Confirmé', 'Senior', 'Plusieurs niveaux'].includes(s(b.seniorite, 40)) ? s(b.seniorite, 40) : '';\nconst besoin = s(b.besoin);\nconst specialite = s(b.specialite);\nconst remuneration = s(b.remuneration);\nconst postes = s(b.postes, 10);\nconst periode = s(b.periode_mois, 10);\nconst prise = s(b.prise_de_poste);\nconst estimation = s(b.estimation);\nconst okEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email);\nconst valide = !!(prenom && nom && entreprise && okEmail);\nconst domaine = okEmail ? email.split('@')[1] : '';\nconst gratuits = ['gmail.com','googlemail.com','yahoo.fr','yahoo.com','hotmail.fr','hotmail.com','outlook.fr','outlook.com','live.fr','live.com','msn.com','orange.fr','wanadoo.fr','free.fr','sfr.fr','neuf.fr','laposte.net','bbox.fr','icloud.com','me.com','aol.com','gmx.fr','gmx.com','protonmail.com','proton.me'];\nconst domainePro = domaine && gratuits.indexOf(domaine) === -1 ? domaine : '';\nconst perso = !domainePro;\nconst visite = origineDe(b, s);\nconst lignes = [\"Demande reçue via l'estimateur de budget du site (example.com/tarifs).\", ''];\nconst ajout = (libelle, valeur) => { if (valeur) lignes.push(libelle + ' : ' + valeur); };\najout('Contact', prenom + ' ' + nom + ' (' + email + ')');\najout('Téléphone', telephone);\najout('Entreprise', entreprise);\najout('Effectif', effectif);\najout('Besoin', besoin);\najout('Poste', intitule);\najout('Spécialité', specialite);\najout('Expérience', niveau);\najout('Rémunération du poste', remuneration);\nif (besoin === 'Plusieurs recrutements') { ajout('Nombre de postes', postes); ajout('Période (mois)', periode); }\najout('Prise de poste souhaitée', prise);\najout('Estimation affichée', estimation);\nif (visite.length) { lignes.push(''); lignes.push('Origine de la visite :'); visite.forEach(x => lignes.push(x[0] + ' : ' + x[1])); }\nconst origineSlack = (telephone ? '\\n- Téléphone : *' + telephone + '*' : '') + (intitule ? '\\n- Poste : ' + intitule : '') + (niveau ? '\\n- Expérience : ' + niveau : '') + (visite.length ? '\\n*Origine de la visite*\\n' + visite.map(x => '- ' + x[0] + ' : ' + x[1]).join('\\n') : '');\nconst filtres = [{ filters: [{ propertyName: 'name', operator: 'EQ', value: entreprise }] }];\nif (domainePro) filtres.unshift({ filters: [{ propertyName: 'domain', operator: 'EQ', value: domainePro }] });\nreturn { json: {\n  valide, perso, prenom, nom, email, telephone, intitule, entreprise, effectif, besoin, specialite, remuneration, postes, periode, prise, estimation, domainePro, origineSlack,\n  dealname: '🌐 Site - Estimateur - ' + entreprise,\n  description: lignes.join('\\n'),\n  rechercheEntreprise: { filterGroups: filtres, properties: ['name', 'domain'], limit: 1 },\n  rechercheContact: { filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: email }] }], properties: ['firstname', 'lastname', 'company', 'phone', 'numero_de_telephone_secondaire'], limit: 1 }\n} };\n"
+      },
+      "id": "82d5feeb-cf69-4660-9f08-8f92936204e2",
+      "name": "Sanitize & Parse Attribution Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c-valide",
+              "leftValue": "={{ $json.valide }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "59d1f207-5b47-4afd-a357-42e38dfd17c0",
+      "name": "Valid Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c-perso",
+              "leftValue": "={{ $json.perso }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "25ba797d-fc21-4987-ac80-8dd78c6d4d9a",
+      "name": "Personal Free-Email Domain?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#ops-admin",
+          "mode": "name"
+        },
+        "text": "=:mailbox: *Demande via l’estimateur avec une adresse perso* - non ajoutée à HubSpot\n{{ $json.description }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "067b4328-bd90-4e4e-be9c-d8bad9f9510d",
+      "name": "Slack - Route Personal Email (#ops-admin)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        880,
+        528
+      ],
+      "webhookId": "webhook-id-placeholder-2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($(\"Sanitize & Parse Attribution Payload\").item.json.rechercheEntreprise) }}",
+        "options": {}
+      },
+      "id": "683e1a41-a328-48b8-b577-9846d5853645",
+      "name": "HubSpot - Search Company by Domain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        880,
+        208
+      ],
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c-connue",
+              "leftValue": "={{ ($json.results || []).length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "98827c69-2fac-4225-bbe4-b7f50b5c7d1f",
+      "name": "Company Exists in CRM?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1104,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "companyId",
+              "value": "={{ String($json.results[0].id) }}",
+              "type": "string"
+            },
+            {
+              "id": "a1b",
+              "name": "nomVide",
+              "value": "={{ !(($json.results[0].properties || {}).name) }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8e116c9a-b695-4a17-b636-05910c2bf331",
+      "name": "Set Existing Company ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1328,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c-nom",
+              "leftValue": "={{ $json.nomVide }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "f63f6062-8ea8-401f-b216-692d55ad2e5e",
+      "name": "Company Name Blank?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1552,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/companies/{{ $json.companyId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { name: $(\"Sanitize & Parse Attribution Payload\").item.json.entreprise } }) }}",
+        "options": {}
+      },
+      "id": "956e5530-3d0f-4e65-ab5e-95ad7d554a6f",
+      "name": "HubSpot - Backfill Company Name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1760,
+        0
+      ],
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a4",
+              "name": "companyId",
+              "value": "={{ $(\"Set Existing Company ID\").isExecuted ? $(\"Set Existing Company ID\").item.json.companyId : ($(\"Set Created Company ID\").isExecuted ? $(\"Set Created Company ID\").item.json.companyId : \"\") }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "df7d3823-7e06-4160-9814-edc105747223",
+      "name": "Set Resolved Company ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1984,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { name: $(\"Sanitize & Parse Attribution Payload\").item.json.entreprise, domain: $(\"Sanitize & Parse Attribution Payload\").item.json.domainePro } }) }}",
+        "options": {}
+      },
+      "id": "f5bebccd-422b-4361-b725-47f986a39897",
+      "name": "HubSpot - Create Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1328,
+        320
+      ],
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#ops-admin",
+          "mode": "name"
+        },
+        "text": "=:rotating_light: *Demande de l’estimateur non enregistrée dans HubSpot* - à saisir à la main\n{{ $(\"Sanitize & Parse Attribution Payload\").item.json.description }}\n- Erreur : {{ $json.error ? String($json.error.description || $json.error.message || JSON.stringify($json.error)).slice(0, 400) : \"inconnue\" }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": true
+        }
+      },
+      "id": "e4d23432-8937-4346-ab94-a87cc53b2665",
+      "name": "Slack - Alert CRM Sync Error (#ops-admin)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        1760,
+        640
+      ],
+      "webhookId": "webhook-id-placeholder-3"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a2",
+              "name": "companyId",
+              "value": "={{ String($json.id) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "29e1c6af-5057-4d44-82d1-4ecd608ecd1e",
+      "name": "Set Created Company ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1552,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($(\"Sanitize & Parse Attribution Payload\").item.json.rechercheContact) }}",
+        "options": {}
+      },
+      "id": "3bc0eb20-0bc6-41bc-b755-ae32c7e37a23",
+      "name": "HubSpot - Search Contact by Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2208,
+        208
+      ],
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const d = $('Sanitize & Parse Attribution Payload').item.json;\nconst r = ($json.results || [])[0];\nconst p = (r && r.properties) || {};\nconst props = { email: d.email };\nif (!p.firstname) props.firstname = d.prenom;\nif (!p.lastname) props.lastname = d.nom;\nif (!p.company && d.entreprise) props.company = d.entreprise;\n// téléphone (estimateur) : Numéro de téléphone, sinon Numéro de téléphone secondaire, jamais Mobile\nconst chiffres = v => String(v || '').replace(/\\D/g, '').slice(-9);\nconst e164 = v => {\n  let x = String(v || '').replace(/[^\\d+]/g, '');\n  if (x.startsWith('00')) x = '+' + x.slice(2);\n  if (x.startsWith('+')) { const n = x.slice(1).replace(/\\D/g, ''); return n.length >= 8 && n.length <= 15 ? '+' + n : ''; }\n  if (/^0\\d{9}$/.test(x)) return '+33' + x.slice(1);\n  if (/^[1-9]\\d{8}$/.test(x)) return '+33' + x;\n  return '';\n};\nconst tel = e164(d.telephone);\nif (tel) {\n  const t = chiffres(tel);\n  if (!p.phone) props.phone = tel;\n  else if (chiffres(p.phone) !== t && chiffres(p.numero_de_telephone_secondaire) !== t && !p.numero_de_telephone_secondaire) props.numero_de_telephone_secondaire = tel;\n}\nreturn { json: { props } };\n"
+      },
+      "id": "d5376701-1e75-4247-9da5-cd30038af07f",
+      "name": "Build Non-Destructive Contact Patch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2432,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ inputs: [{ idProperty: \"email\", id: $json.props.email, properties: $json.props }] }) }}",
+        "options": {}
+      },
+      "id": "1b5d184a-90fb-4d96-bc34-41507aefdee7",
+      "name": "HubSpot - Upsert Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2640,
+        208
+      ],
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/deals",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { dealname: $(\"Sanitize & Parse Attribution Payload\").item.json.dealname, pipeline: \"default\", dealstage: \"STAGE_ID_PENDING\", hubspot_owner_id: \"OWNER_ID_PARTNER_2\", dealtype: \"newbusiness\", description: $(\"Sanitize & Parse Attribution Payload\").item.json.description }, associations: [ { to: { id: String($json.results[0].id) }, types: [{ associationCategory: \"HUBSPOT_DEFINED\", associationTypeId: 3 }] }, { to: { id: $(\"Set Resolved Company ID\").item.json.companyId }, types: [{ associationCategory: \"HUBSPOT_DEFINED\", associationTypeId: 5 }] } ] }) }}",
+        "options": {}
+      },
+      "id": "90c97e46-7fbd-4b5f-980f-0b1bbbecfe87",
+      "name": "HubSpot - Create Inbound Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2864,
+        208
+      ],
+      "retryOnFail": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/contacts/{{ $(\"HubSpot - Upsert Contact\").item.json.results[0].id }}/associations/default/companies/{{ $(\"Set Resolved Company ID\").item.json.companyId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "d32a74aa-bb85-48bd-a78c-72b2a1bac8c0",
+      "name": "HubSpot - Associate Contact & Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3088,
+        208
+      ],
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#ops-admin",
+          "mode": "name"
+        },
+        "text": "=:globe_with_meridians: *Nouvelle demande via l’estimateur du site*\n- Contact : *{{ $(\"Sanitize & Parse Attribution Payload\").item.json.prenom }} {{ $(\"Sanitize & Parse Attribution Payload\").item.json.nom }}* ({{ $(\"Sanitize & Parse Attribution Payload\").item.json.email }})\n- Entreprise : *{{ $(\"Sanitize & Parse Attribution Payload\").item.json.entreprise }}*{{ $(\"Sanitize & Parse Attribution Payload\").item.json.effectif ? \" (\" + $(\"Sanitize & Parse Attribution Payload\").item.json.effectif + \")\" : \"\" }}\n- Besoin : {{ [$(\"Sanitize & Parse Attribution Payload\").item.json.besoin, $(\"Sanitize & Parse Attribution Payload\").item.json.specialite].filter(Boolean).join(\" - \") }}\n- Rémunération : {{ $(\"Sanitize & Parse Attribution Payload\").item.json.remuneration || \"-\" }}\n- Prise de poste : {{ $(\"Sanitize & Parse Attribution Payload\").item.json.prise || \"-\" }}\n- Estimation affichée : *{{ $(\"Sanitize & Parse Attribution Payload\").item.json.estimation || \"-\" }}*{{ $(\"Sanitize & Parse Attribution Payload\").item.json.origineSlack }}\n<https://app-eu1.hubspot.com/contacts/YOUR_HUBSPOT_PORTAL_ID/record/0-3/{{ $(\"HubSpot - Create Inbound Deal\").item.json.id }}|Voir la transaction dans HubSpot>",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "1628bedb-4843-4aee-8120-96018816b1a3",
+      "name": "Slack - Notify Sales Ops (#ops-admin)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        3312,
+        208
+      ],
+      "webhookId": "webhook-id-placeholder-4"
+    },
+    {
+      "parameters": {
+        "content": "### Inbound Budget Estimator -> CRM Sync\nNon-destructive HubSpot sync with domain dedup, personal-email filtering, and error alerts.",
+        "height": 220,
+        "width": 520,
+        "color": 4
+      },
+      "id": "827cde61-010a-4441-bd82-7d71ed05cbbd",
+      "name": "Sticky Note e156975d",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Budget Estimator Webhook": {
+      "main": [
+        [
+          {
+            "node": "Sanitize & Parse Attribution Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitize & Parse Attribution Payload": {
+      "main": [
+        [
+          {
+            "node": "Valid Request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Request?": {
+      "main": [
+        [
+          {
+            "node": "Personal Free-Email Domain?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Personal Free-Email Domain?": {
+      "main": [
+        [
+          {
+            "node": "Slack - Route Personal Email (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HubSpot - Search Company by Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Search Company by Domain": {
+      "main": [
+        [
+          {
+            "node": "Company Exists in CRM?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Alert CRM Sync Error (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Exists in CRM?": {
+      "main": [
+        [
+          {
+            "node": "Set Existing Company ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HubSpot - Create Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Existing Company ID": {
+      "main": [
+        [
+          {
+            "node": "Company Name Blank?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Name Blank?": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Backfill Company Name",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Resolved Company ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Backfill Company Name": {
+      "main": [
+        [
+          {
+            "node": "Set Resolved Company ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Resolved Company ID": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Search Contact by Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Create Company": {
+      "main": [
+        [
+          {
+            "node": "Set Created Company ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Alert CRM Sync Error (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Created Company ID": {
+      "main": [
+        [
+          {
+            "node": "Set Resolved Company ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Search Contact by Email": {
+      "main": [
+        [
+          {
+            "node": "Build Non-Destructive Contact Patch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Alert CRM Sync Error (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Non-Destructive Contact Patch": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Upsert Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Upsert Contact": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Create Inbound Deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Alert CRM Sync Error (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Create Inbound Deal": {
+      "main": [
+        [
+          {
+            "node": "HubSpot - Associate Contact & Company",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack - Alert CRM Sync Error (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot - Associate Contact & Company": {
+      "main": [
+        [
+          {
+            "node": "Slack - Notify Sales Ops (#ops-admin)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "portfolio"
+    },
+    {
+      "name": "inbound"
+    },
+    {
+      "name": "hubspot"
+    },
+    {
+      "name": "slack"
+    },
+    {
+      "name": "utm-attribution"
+    }
+  ]
+}
