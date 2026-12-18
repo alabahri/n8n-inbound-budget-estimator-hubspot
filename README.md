@@ -1,5 +1,6 @@
 # Inbound Budget Estimator → B2B Qualification & HubSpot CRM Sync
 
+[![CI](https://github.com/alabahri/n8n-inbound-budget-estimator-hubspot/actions/workflows/ci.yml/badge.svg)](https://github.com/alabahri/n8n-inbound-budget-estimator-hubspot/actions/workflows/ci.yml)
 ![n8n](https://img.shields.io/badge/n8n-Production_Webhook-EA4B71?style=flat-square&logo=n8n&logoColor=white)
 ![HubSpot CRM](https://img.shields.io/badge/HubSpot-Non_Destructive_Upsert-FF7A59?style=flat-square&logo=hubspot&logoColor=white)
 ![Error Handling](https://img.shields.io/badge/Error_Branches-7-EF4444?style=flat-square)
@@ -34,8 +35,6 @@ Connecting website pricing/budget forms straight to a CRM via naive 3-node webho
 ---
 
 ## Visual Architecture
-
-![Workflow Architecture](docs/workflow-diagram.png)
 
 ### Webhook Execution Flow
 
